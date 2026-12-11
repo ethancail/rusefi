@@ -147,9 +147,10 @@ TEST(tcu, automaticGearControllerLeavesNeutralOnFirstUpdate) {
 	AutomaticGearController gc;
 	ASSERT_EQ(NEUTRAL, gc.getDesiredGear());
 
-	// no valid speed or throttle yet, but neutral is still left behind
+	// no valid speed or throttle yet, but neutral is still left behind: for 3rd, the limp gear,
+	// since without them nothing would shift it up from 1st (k1500 fix f follow-up)
 	gc.update();
-	ASSERT_EQ(GEAR_1, gc.getDesiredGear());
+	ASSERT_EQ(GEAR_3, gc.getDesiredGear());
 }
 
 TEST(tcu, automaticGearControllerUpshiftsThroughTheGears) {
@@ -581,11 +582,17 @@ TEST(tcu, automaticGearControllerLeavesReverseInDrive) {
 	gc.update();
 	EXPECT_EQ(GEAR_1, gc.getDesiredGear());
 
-	// and with no valid speed or throttle, as NEUTRAL already did
+	// with no valid speed, or no valid throttle: 3rd, the limp gear, not 1st at an unknown speed
 	Sensor::resetMockValue(SensorType::VehicleSpeed);
 	gc.setDesiredGear(REVERSE);
 	gc.update();
-	EXPECT_EQ(GEAR_1, gc.getDesiredGear());
+	EXPECT_EQ(GEAR_3, gc.getDesiredGear());
+
+	Sensor::setMockValue(SensorType::VehicleSpeed, 0);
+	Sensor::resetMockValue(SensorType::DriverThrottleIntent);
+	gc.setDesiredGear(REVERSE);
+	gc.update();
+	EXPECT_EQ(GEAR_3, gc.getDesiredGear());
 }
 
 TEST(tcu, automaticGearControllerKeepsForwardGearsInDrive) {

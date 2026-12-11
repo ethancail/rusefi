@@ -12,8 +12,11 @@ void AutomaticGearController::update() {
 	auto tps = Sensor::get(SensorType::DriverThrottleIntent);
 	auto vss = Sensor::get(SensorType::VehicleSpeed);
 
-	// Drive starts in 1st from anything that is not a forward gear this logic shifts between. Not only
+	// Drive starts from anything that is not a forward gear this logic shifts between. Not only
 	// NEUTRAL: a quick R->D move can skip the N reading, and REVERSE would then be held in Drive.
+	// With valid speed and throttle it starts in 1st and the shift checks below take it up. Without
+	// them nothing would ever shift it, so it starts in 3rd instead: the 4L60E's limp gear (both
+	// shift solenoids off), which cannot over-rev the engine at any realistic speed.
 	switch (getDesiredGear()) {
 	case GEAR_1:
 	case GEAR_2:
@@ -21,7 +24,7 @@ void AutomaticGearController::update() {
 	case GEAR_4:
 		break;
 	default:
-		setDesiredGear(GEAR_1);
+		setDesiredGear(tps.Valid && vss.Valid ? GEAR_1 : GEAR_3);
 		break;
 	}
 
