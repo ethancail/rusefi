@@ -456,3 +456,43 @@ TEST(tcu, tccReleasesOnBrakeAndStaysLockedWithout) {
 	EXPECT_FALSE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
 	EXPECT_EQ(0, tc.torqueConverterDuty);
 }
+
+// ---------------------------------------------------------------------------
+// k1500 fix d: setPcState() left its table pointer uninitialised for a gear with no case
+// (INVALID, GEAR_5..GEAR_8), then read through it: undefined behaviour, a pressure duty from a
+// random address. Failure caught: an undefined line pressure command, invisible until a clutch
+// slips.
+// ---------------------------------------------------------------------------
+
+static void setupFlatPressureTables(uint8_t duty) {
+	for (size_t i = 0; i < efi::size(config->tcu_pcAirmassBins); i++) {
+		config->tcu_pcAirmassBins[i] = i * 100;
+	}
+	setTcuCurve(config->tcu_pcVals1, duty);
+	setTcuCurve(config->tcu_pcVals2, duty);
+	setTcuCurve(config->tcu_pcVals12, duty);
+	setTcuCurve(config->tcu_pcVals21, duty);
+}
+
+TEST(tcu, pressureControlUsesTheGearTable) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatPressureTables(40);
+	engine->engineState.airflowEstimate = 200;
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_2);
+	EXPECT_EQ(40, tc.pressureControlDuty);
+}
+
+TEST(tcu, pressureControlFallsBackToZeroDutyForAGearWithNoTable) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatPressureTables(40);
+	engine->engineState.airflowEstimate = 200;
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_2);
+	ASSERT_EQ(40, tc.pressureControlDuty);
+
+	tc.update(GEAR_5);
+	EXPECT_EQ(0, tc.pressureControlDuty);
+}

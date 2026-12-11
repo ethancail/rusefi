@@ -86,7 +86,7 @@ void Generic4TransmissionController::setTccState(gear_e gear) {
 }
 
 void Generic4TransmissionController::setPcState(gear_e gear) {
-	uint8_t (*pcts)[TCU_TABLE_WIDTH];
+	uint8_t (*pcts)[TCU_TABLE_WIDTH] = nullptr;
 
 	switch (gear) {
 	case REVERSE:
@@ -128,7 +128,11 @@ void Generic4TransmissionController::setPcState(gear_e gear) {
 		}
 		break;
 	default:
-		break;
+		// No table for this gear (INVALID, or 5th and up on a 4-speed). Command 0%: on a 4L60E that
+		// is no pressure control solenoid current, which is maximum line pressure, the safe side.
+		pressureControlDuty = 0;
+		pcPwm.setSimplePwmDutyCycle(0);
+		return;
 	}
 
 	if (pcts) {
