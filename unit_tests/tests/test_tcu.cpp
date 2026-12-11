@@ -496,3 +496,63 @@ TEST(tcu, pressureControlFallsBackToZeroDutyForAGearWithNoTable) {
 	tc.update(GEAR_5);
 	EXPECT_EQ(0, tc.pressureControlDuty);
 }
+
+// ---------------------------------------------------------------------------
+// k1500 fix e: Gm4l6xTransmissionController declared its own isShifting and shiftingFrom, hiding
+// the ones Generic4TransmissionController::update() sets. Its copies were never written, so the
+// 3-2 solenoid was never driven. Failure caught: the 3-2 control going dead again, which nothing
+// reports. On the truck it would show only as harsher 3-2 downshifts.
+// ---------------------------------------------------------------------------
+
+static void setupGm4l6x32Solenoid() {
+	engineConfiguration->transmissionControllerMode = TransmissionControllerMode::Gm4l6x;
+	engineConfiguration->tcu_32_solenoid_pin = Gpio::D10;
+	engineConfiguration->tcu_32_solenoid_pin_mode = OM_DEFAULT;
+	engineConfiguration->tcu_32_solenoid_freq = 100;
+	for (size_t i = 0; i < efi::size(config->tcu_32SpeedBins); i++) {
+		config->tcu_32SpeedBins[i] = i * 20;
+	}
+	// full duty: the PWM then drives the pin as a plain on/off output, which the test can read
+	setTcuCurve(config->tcu_32Vals, 100);
+}
+
+TEST(tcu, gm4l6x32SolenoidRunsDuringA32Shift) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupGm4l6x32Solenoid();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 50);
+
+	Gm4l6xTransmissionController tc;
+	tc.init();
+	settleInGear(eth, tc, GEAR_3);
+	ASSERT_FALSE(enginePins.tcu32Solenoid.getLogicValue());
+
+	tc.update(GEAR_2);
+	ASSERT_TRUE(tc.isShifting);
+	EXPECT_TRUE(enginePins.tcu32Solenoid.getLogicValue());
+}
+
+TEST(tcu, gm4l6x32SolenoidStaysOffOutsideA32Shift) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupGm4l6x32Solenoid();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 50);
+
+	Gm4l6xTransmissionController tc;
+	tc.init();
+	settleInGear(eth, tc, GEAR_1);
+
+	// a 1-2 shift is not a 3-2 shift
+	tc.update(GEAR_2);
+	ASSERT_TRUE(tc.isShifting);
+	EXPECT_FALSE(enginePins.tcu32Solenoid.getLogicValue());
+
+	// and once a 3-2 shift is over, the solenoid goes off again
+	settleInGear(eth, tc, GEAR_3);
+	tc.update(GEAR_2);
+	ASSERT_TRUE(enginePins.tcu32Solenoid.getLogicValue());
+	eth.moveTimeForwardAndInvokeEventsUs(600000);
+	tc.update(GEAR_2);
+	ASSERT_FALSE(tc.isShifting);
+	EXPECT_FALSE(enginePins.tcu32Solenoid.getLogicValue());
+}
