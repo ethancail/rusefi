@@ -73,7 +73,7 @@ void Generic4TransmissionController::setTccState(gear_e gear) {
 			enginePins.tcuTccOnoffSolenoid.setValue(1);
 		} else if (vss.Value < unlockSpeed) {
 			torqueConverterDuty = 0;
-			enginePins.tcuTccOnoffSolenoid.setValue(1);
+			enginePins.tcuTccOnoffSolenoid.setValue(0);
 		}
 	} else {
 		torqueConverterDuty = 0;

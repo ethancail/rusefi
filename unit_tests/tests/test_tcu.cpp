@@ -338,3 +338,64 @@ TEST(tcu, supportedGearControllerModeStillRuns) {
 	// the same range and sensors as testGenericGC: the controller really ran
 	EXPECT_EQ(GEAR_2, engine->gearController->getDesiredGear());
 }
+
+// ---------------------------------------------------------------------------
+// k1500 fix b: in 4th, dropping below the TCC unlock speed set the TCC on/off solenoid to 1
+// (lock) instead of 0. Only the gauge value went to 0. Failure caught: a converter clutch that
+// never releases in 4th as the truck slows, so the engine lugs and can stall. The gauge reads
+// "unlocked", so it would not be noticed from the tuner.
+// ---------------------------------------------------------------------------
+
+static void setupFlatTccCurves(uint8_t lockSpeed, uint8_t unlockSpeed) {
+	for (size_t i = 0; i < efi::size(config->tcu_tccTpsBins); i++) {
+		config->tcu_tccTpsBins[i] = i * 10;
+	}
+	setTcuCurve(config->tcu_tccLockSpeed, lockSpeed);
+	setTcuCurve(config->tcu_tccUnlockSpeed, unlockSpeed);
+}
+
+// Shift into the gear and wait out the shift, so the TCC logic runs as it does in steady driving.
+// Without input shaft speed or detected gear, a shift ends after tcu_shiftTime.
+static void settleInGear(EngineTestHelper& eth, Generic4TransmissionController& tc, gear_e gear) {
+	Sensor::resetMockValue(SensorType::InputShaftSpeed);
+	Sensor::resetMockValue(SensorType::DetectedGear);
+	config->tcu_shiftTime = 500;
+	tc.update(gear);
+	eth.moveTimeForwardAndInvokeEventsUs(600000);
+	// this update ends the shift; the TCC was evaluated before that, while still shifting
+	tc.update(gear);
+	ASSERT_FALSE(tc.isShifting);
+	tc.update(gear);
+}
+
+TEST(tcu, tccLocksIn4thAboveLockSpeedAndHoldsInTheHysteresisBand) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatTccCurves(/*lock*/ 80, /*unlock*/ 70);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 90);
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_4);
+	EXPECT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+
+	// between unlock and lock speed: stays locked
+	Sensor::setMockValue(SensorType::VehicleSpeed, 75);
+	tc.update(GEAR_4);
+	EXPECT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+}
+
+TEST(tcu, tccReleasesIn4thBelowUnlockSpeed) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatTccCurves(/*lock*/ 80, /*unlock*/ 70);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 90);
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_4);
+	ASSERT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+
+	Sensor::setMockValue(SensorType::VehicleSpeed, 60);
+	tc.update(GEAR_4);
+	EXPECT_FALSE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+	EXPECT_EQ(0, tc.torqueConverterDuty);
+}
