@@ -37,6 +37,8 @@ void Gm4l6xTransmissionController::set32State(gear_e gear) {
 	if (isShifting && shiftingFrom == GEAR_3 && gear == GEAR_2) {
 		auto vss = Sensor::get(SensorType::VehicleSpeed);
 		if (!vss.Valid) {
+			// no speed to look the duty up with: solenoid off rather than holding the last duty
+			shift32Pwm.setSimplePwmDutyCycle(0);
 			return;
 		}
 

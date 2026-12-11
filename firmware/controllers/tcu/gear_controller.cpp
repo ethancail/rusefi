@@ -79,6 +79,20 @@ void initGearController() {
 	engine->gearController->init();
 }
 
+void updateGearController() {
+	if (!engineConfiguration->tcuEnabled || engineConfiguration->gearControllerMode == GearControllerMode::None) {
+		return;
+	}
+	if (engine->gearController == nullptr || engine->gearController->getMode() != engineConfiguration->gearControllerMode) {
+		initGearController();
+	}
+	// initGearController() leaves no controller for a mode it does not handle (Automatic, or a
+	// corrupt value). The TCU then does nothing: a TCU setting must never stop the engine.
+	if (engine->gearController != nullptr) {
+		engine->gearController->update();
+	}
+}
+
 float* GearControllerBase::getRangeStateArray(int i) {
 	// I don't remember why I put manual +/- first.
 	// I think maybe I had some concern about them needing to override under-specified ranges?

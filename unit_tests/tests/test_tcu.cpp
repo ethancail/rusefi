@@ -147,9 +147,10 @@ TEST(tcu, automaticGearControllerLeavesNeutralOnFirstUpdate) {
 	AutomaticGearController gc;
 	ASSERT_EQ(NEUTRAL, gc.getDesiredGear());
 
-	// no valid speed or throttle yet, but neutral is still left behind
+	// no valid speed or throttle yet, but neutral is still left behind: for 3rd, the limp gear,
+	// since without them nothing would shift it up from 1st (k1500 fix f follow-up)
 	gc.update();
-	ASSERT_EQ(GEAR_1, gc.getDesiredGear());
+	ASSERT_EQ(GEAR_3, gc.getDesiredGear());
 }
 
 TEST(tcu, automaticGearControllerUpshiftsThroughTheGears) {
@@ -292,4 +293,344 @@ TEST(tcu, shiftFallsBackToConfiguredTimeWithoutInputShaftSpeed) {
 	ASSERT_FLOAT_EQ(0.5, tc.isShiftCompleted());
 
 	ASSERT_FLOAT_EQ(0, tc.isShiftCompleted());
+}
+
+// ---------------------------------------------------------------------------
+// k1500 fix a: gearControllerMode = Automatic has no controller behind it.
+// initGearController() leaves engine->gearController NULL for it, and the slow callback used to
+// call update() through that NULL pointer. Failure caught: one tune value crashing the whole ECU,
+// engine included. Nothing shows it until the mode is selected.
+// ---------------------------------------------------------------------------
+
+TEST(tcu, unsupportedGearControllerModeLeavesTheTcuIdle) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	ASSERT_TRUE(engineConfiguration->tcuEnabled);
+
+	// selected from boot
+	engineConfiguration->gearControllerMode = GearControllerMode::Automatic;
+	updateGearController();
+	EXPECT_EQ(nullptr, engine->gearController);
+
+	// and switched to while a supported controller is running
+	engineConfiguration->gearControllerMode = GearControllerMode::Generic;
+	updateGearController();
+	ASSERT_NE(nullptr, engine->gearController);
+	engineConfiguration->gearControllerMode = GearControllerMode::Automatic;
+	updateGearController();
+	EXPECT_EQ(nullptr, engine->gearController);
+}
+
+TEST(tcu, supportedGearControllerModeStillRuns) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	engineConfiguration->gearControllerMode = GearControllerMode::Generic;
+	engineConfiguration->cylindersCount = 8.0;
+	setMockState(engineConfiguration->tcu_rangeInput[1], true);
+	setMockState(engineConfiguration->tcu_rangeInput[2], true);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 55);
+	Sensor::setMockValue(SensorType::Rpm, 2500);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 15);
+	Sensor::setMockValue(SensorType::Maf, 0.1f);
+	Sensor::setMockValue(SensorType::RangeInput1, 2000);
+
+	updateGearController();
+
+	ASSERT_NE(nullptr, engine->gearController);
+	EXPECT_EQ(GearControllerMode::Generic, engine->gearController->getMode());
+	// the same range and sensors as testGenericGC: the controller really ran
+	EXPECT_EQ(GEAR_2, engine->gearController->getDesiredGear());
+}
+
+// ---------------------------------------------------------------------------
+// k1500 fix b: in 4th, dropping below the TCC unlock speed set the TCC on/off solenoid to 1
+// (lock) instead of 0. Only the gauge value went to 0. Failure caught: a converter clutch that
+// never releases in 4th as the truck slows, so the engine lugs and can stall. The gauge reads
+// "unlocked", so it would not be noticed from the tuner.
+// ---------------------------------------------------------------------------
+
+static void setupFlatTccCurves(uint8_t lockSpeed, uint8_t unlockSpeed) {
+	for (size_t i = 0; i < efi::size(config->tcu_tccTpsBins); i++) {
+		config->tcu_tccTpsBins[i] = i * 10;
+	}
+	setTcuCurve(config->tcu_tccLockSpeed, lockSpeed);
+	setTcuCurve(config->tcu_tccUnlockSpeed, unlockSpeed);
+}
+
+// Shift into the gear and wait out the shift, so the TCC logic runs as it does in steady driving.
+// Without input shaft speed or detected gear, a shift ends after tcu_shiftTime.
+static void settleInGear(EngineTestHelper& eth, Generic4TransmissionController& tc, gear_e gear) {
+	Sensor::resetMockValue(SensorType::InputShaftSpeed);
+	Sensor::resetMockValue(SensorType::DetectedGear);
+	config->tcu_shiftTime = 500;
+	tc.update(gear);
+	eth.moveTimeForwardAndInvokeEventsUs(600000);
+	// this update ends the shift; the TCC was evaluated before that, while still shifting
+	tc.update(gear);
+	ASSERT_FALSE(tc.isShifting);
+	tc.update(gear);
+}
+
+TEST(tcu, tccLocksIn4thAboveLockSpeedAndHoldsInTheHysteresisBand) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatTccCurves(/*lock*/ 80, /*unlock*/ 70);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 90);
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_4);
+	EXPECT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+
+	// between unlock and lock speed: stays locked
+	Sensor::setMockValue(SensorType::VehicleSpeed, 75);
+	tc.update(GEAR_4);
+	EXPECT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+}
+
+TEST(tcu, tccReleasesIn4thBelowUnlockSpeed) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatTccCurves(/*lock*/ 80, /*unlock*/ 70);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 90);
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_4);
+	ASSERT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+
+	Sensor::setMockValue(SensorType::VehicleSpeed, 60);
+	tc.update(GEAR_4);
+	EXPECT_FALSE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+	EXPECT_EQ(0, tc.torqueConverterDuty);
+}
+
+// ---------------------------------------------------------------------------
+// k1500 fix c: the TCC held its last state when throttle or speed went invalid, and never read
+// the brake. Failure caught: a speed sensor that drops out while locked in 4th, or a driver
+// braking to a stop, leaving the converter locked so the engine lugs and can stall. Neither
+// happens often enough to be noticed on a drive before it matters.
+// ---------------------------------------------------------------------------
+
+static void setupTccBrakeInput(bool pressed) {
+	engineConfiguration->brakePedalPin = Gpio::D9;
+	engineConfiguration->brakePedalPinMode = PI_DEFAULT;
+	setMockState(engineConfiguration->brakePedalPin, pressed);
+}
+
+TEST(tcu, tccReleasesWhenSpeedOrThrottleGoesInvalid) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatTccCurves(/*lock*/ 80, /*unlock*/ 70);
+	setupTccBrakeInput(false);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 90);
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_4);
+	ASSERT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	tc.update(GEAR_4);
+	EXPECT_FALSE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+
+	// relocks once speed is back, then the same for throttle
+	Sensor::setMockValue(SensorType::VehicleSpeed, 90);
+	tc.update(GEAR_4);
+	ASSERT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+	Sensor::resetMockValue(SensorType::DriverThrottleIntent);
+	tc.update(GEAR_4);
+	EXPECT_FALSE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+}
+
+TEST(tcu, tccReleasesOnBrakeAndStaysLockedWithout) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatTccCurves(/*lock*/ 80, /*unlock*/ 70);
+	setupTccBrakeInput(false);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 90);
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_4);
+	// permit: valid inputs, brake off, above lock speed
+	tc.update(GEAR_4);
+	EXPECT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+
+	// refuse: same state, brake on
+	setMockState(engineConfiguration->brakePedalPin, true);
+	tc.update(GEAR_4);
+	EXPECT_FALSE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+	EXPECT_EQ(0, tc.torqueConverterDuty);
+}
+
+// ---------------------------------------------------------------------------
+// k1500 fix d: setPcState() left its table pointer uninitialised for a gear with no case
+// (INVALID, GEAR_5..GEAR_8), then read through it: undefined behaviour, a pressure duty from a
+// random address. Failure caught: an undefined line pressure command, invisible until a clutch
+// slips.
+// ---------------------------------------------------------------------------
+
+static void setupFlatPressureTables(uint8_t duty) {
+	for (size_t i = 0; i < efi::size(config->tcu_pcAirmassBins); i++) {
+		config->tcu_pcAirmassBins[i] = i * 100;
+	}
+	setTcuCurve(config->tcu_pcVals1, duty);
+	setTcuCurve(config->tcu_pcVals2, duty);
+	setTcuCurve(config->tcu_pcVals12, duty);
+	setTcuCurve(config->tcu_pcVals21, duty);
+}
+
+TEST(tcu, pressureControlUsesTheGearTable) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatPressureTables(40);
+	engine->engineState.airflowEstimate = 200;
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_2);
+	EXPECT_EQ(40, tc.pressureControlDuty);
+}
+
+TEST(tcu, pressureControlFallsBackToZeroDutyForAGearWithNoTable) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatPressureTables(40);
+	engine->engineState.airflowEstimate = 200;
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_2);
+	ASSERT_EQ(40, tc.pressureControlDuty);
+
+	tc.update(GEAR_5);
+	EXPECT_EQ(0, tc.pressureControlDuty);
+}
+
+// ---------------------------------------------------------------------------
+// k1500 fix e: Gm4l6xTransmissionController declared its own isShifting and shiftingFrom, hiding
+// the ones Generic4TransmissionController::update() sets. Its copies were never written, so the
+// 3-2 solenoid was never driven. Failure caught: the 3-2 control going dead again, which nothing
+// reports. On the truck it would show only as harsher 3-2 downshifts.
+// ---------------------------------------------------------------------------
+
+static void setupGm4l6x32Solenoid() {
+	engineConfiguration->transmissionControllerMode = TransmissionControllerMode::Gm4l6x;
+	engineConfiguration->tcu_32_solenoid_pin = Gpio::D10;
+	engineConfiguration->tcu_32_solenoid_pin_mode = OM_DEFAULT;
+	engineConfiguration->tcu_32_solenoid_freq = 100;
+	for (size_t i = 0; i < efi::size(config->tcu_32SpeedBins); i++) {
+		config->tcu_32SpeedBins[i] = i * 20;
+	}
+	// full duty: the PWM then drives the pin as a plain on/off output, which the test can read
+	setTcuCurve(config->tcu_32Vals, 100);
+}
+
+TEST(tcu, gm4l6x32SolenoidRunsDuringA32Shift) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupGm4l6x32Solenoid();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 50);
+
+	Gm4l6xTransmissionController tc;
+	tc.init();
+	settleInGear(eth, tc, GEAR_3);
+	ASSERT_FALSE(enginePins.tcu32Solenoid.getLogicValue());
+
+	tc.update(GEAR_2);
+	ASSERT_TRUE(tc.isShifting);
+	EXPECT_TRUE(enginePins.tcu32Solenoid.getLogicValue());
+}
+
+TEST(tcu, gm4l6x32SolenoidStaysOffOutsideA32Shift) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupGm4l6x32Solenoid();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 50);
+
+	Gm4l6xTransmissionController tc;
+	tc.init();
+	settleInGear(eth, tc, GEAR_1);
+
+	// a 1-2 shift is not a 3-2 shift
+	tc.update(GEAR_2);
+	ASSERT_TRUE(tc.isShifting);
+	EXPECT_FALSE(enginePins.tcu32Solenoid.getLogicValue());
+
+	// and once a 3-2 shift is over, the solenoid goes off again
+	settleInGear(eth, tc, GEAR_3);
+	tc.update(GEAR_2);
+	ASSERT_TRUE(enginePins.tcu32Solenoid.getLogicValue());
+	eth.moveTimeForwardAndInvokeEventsUs(600000);
+	tc.update(GEAR_2);
+	ASSERT_FALSE(tc.isShifting);
+	EXPECT_FALSE(enginePins.tcu32Solenoid.getLogicValue());
+}
+
+// ---------------------------------------------------------------------------
+// k1500 fix f: in Drive, AutomaticGearController only turned NEUTRAL into 1st. Coming straight
+// from REVERSE (a quick R->D move that skips the N reading) it held REVERSE while the selector
+// was in D: the shadow replay of a truck log showed 16.2 s of it. Failure caught: the
+// transmission held in its reverse pattern with the lever in Drive, until the next P/N reading.
+// ---------------------------------------------------------------------------
+
+// setDesiredGear() is protected; expose it to put the controller where the range logic leaves it.
+class TestAutomaticGearController : public AutomaticGearController {
+public:
+	using AutomaticGearController::setDesiredGear;
+};
+
+TEST(tcu, automaticGearControllerLeavesReverseInDrive) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupAutomaticShiftCurves();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 0);
+
+	TestAutomaticGearController gc;
+	gc.setDesiredGear(REVERSE);
+	gc.update();
+	EXPECT_EQ(GEAR_1, gc.getDesiredGear());
+
+	// with no valid speed, or no valid throttle: 3rd, the limp gear, not 1st at an unknown speed
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	gc.setDesiredGear(REVERSE);
+	gc.update();
+	EXPECT_EQ(GEAR_3, gc.getDesiredGear());
+
+	Sensor::setMockValue(SensorType::VehicleSpeed, 0);
+	Sensor::resetMockValue(SensorType::DriverThrottleIntent);
+	gc.setDesiredGear(REVERSE);
+	gc.update();
+	EXPECT_EQ(GEAR_3, gc.getDesiredGear());
+}
+
+TEST(tcu, automaticGearControllerKeepsForwardGearsInDrive) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupAutomaticShiftCurves();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	// between the 4-3 (50) and 3-4 (60) points: every forward gear above 2nd holds here
+	Sensor::setMockValue(SensorType::VehicleSpeed, 55);
+
+	TestAutomaticGearController gc;
+	gc.setDesiredGear(GEAR_4);
+	gc.update();
+	EXPECT_EQ(GEAR_4, gc.getDesiredGear());
+
+	gc.setDesiredGear(GEAR_3);
+	gc.update();
+	EXPECT_EQ(GEAR_3, gc.getDesiredGear());
+}
+
+// k1500 fix e, follow-up: with an invalid speed during a 3-2 shift, set32State() returned without
+// writing, so the 3-2 solenoid held whatever duty it last had until the shift ended. Dead code
+// before fix e, live after it. Failure caught: the 3-2 solenoid held on with no speed to justify
+// it. The permit side is gm4l6x32SolenoidRunsDuringA32Shift.
+TEST(tcu, gm4l6x32SolenoidGoesOffWhenSpeedGoesInvalidDuringA32Shift) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupGm4l6x32Solenoid();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 50);
+
+	Gm4l6xTransmissionController tc;
+	tc.init();
+	settleInGear(eth, tc, GEAR_3);
+	tc.update(GEAR_2);
+	ASSERT_TRUE(enginePins.tcu32Solenoid.getLogicValue());
+
+	// still in the same 3-2 shift, speed lost
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	tc.update(GEAR_2);
+	ASSERT_TRUE(tc.isShifting);
+	EXPECT_FALSE(enginePins.tcu32Solenoid.getLogicValue());
 }

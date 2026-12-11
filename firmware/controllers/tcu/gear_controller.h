@@ -29,4 +29,6 @@ private:
 };
 
 void initGearController();
+// Called from the slow callback: selects the gear controller the configuration asks for and runs it.
+void updateGearController();
 #endif // EFI_TCU

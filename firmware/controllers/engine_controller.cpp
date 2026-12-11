@@ -188,14 +188,7 @@ static void doPeriodicSlowCallback() {
 	engine->periodicSlowCallback();
 
 #if EFI_TCU
-	if (engineConfiguration->tcuEnabled && engineConfiguration->gearControllerMode != GearControllerMode::None) {
-		if (engine->gearController == NULL) {
-			initGearController();
-		} else if (engine->gearController->getMode() != engineConfiguration->gearControllerMode) {
-			initGearController();
-		}
-		engine->gearController->update();
-	}
+	updateGearController();
 #endif // EFI_TCU
 
 	tryResetWatchdog();

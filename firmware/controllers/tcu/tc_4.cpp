@@ -60,7 +60,11 @@ void Generic4TransmissionController::setTccState(gear_e gear) {
 
 	auto tps = Sensor::get(SensorType::DriverThrottleIntent);
 	auto vss = Sensor::get(SensorType::VehicleSpeed);
-	if (!tps.Valid || !vss.Valid) {
+	// Release on a missing input or on the brake. Holding the converter locked without knowing the
+	// speed, or while the driver is stopping, lugs the engine and can stall it.
+	if (!tps.Valid || !vss.Valid || getBrakePedalState()) {
+		torqueConverterDuty = 0;
+		enginePins.tcuTccOnoffSolenoid.setValue(0);
 		return;
 	}
 	// only enable TC in gear 4
@@ -73,7 +77,7 @@ void Generic4TransmissionController::setTccState(gear_e gear) {
 			enginePins.tcuTccOnoffSolenoid.setValue(1);
 		} else if (vss.Value < unlockSpeed) {
 			torqueConverterDuty = 0;
-			enginePins.tcuTccOnoffSolenoid.setValue(1);
+			enginePins.tcuTccOnoffSolenoid.setValue(0);
 		}
 	} else {
 		torqueConverterDuty = 0;
@@ -82,7 +86,7 @@ void Generic4TransmissionController::setTccState(gear_e gear) {
 }
 
 void Generic4TransmissionController::setPcState(gear_e gear) {
-	uint8_t (*pcts)[TCU_TABLE_WIDTH];
+	uint8_t (*pcts)[TCU_TABLE_WIDTH] = nullptr;
 
 	switch (gear) {
 	case REVERSE:
@@ -124,7 +128,11 @@ void Generic4TransmissionController::setPcState(gear_e gear) {
 		}
 		break;
 	default:
-		break;
+		// No table for this gear (INVALID, or 5th and up on a 4-speed). Command 0%: on a 4L60E that
+		// is no pressure control solenoid current, which is maximum line pressure, the safe side.
+		pressureControlDuty = 0;
+		pcPwm.setSimplePwmDutyCycle(0);
+		return;
 	}
 
 	if (pcts) {
