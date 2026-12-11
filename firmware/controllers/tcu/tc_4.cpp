@@ -60,7 +60,11 @@ void Generic4TransmissionController::setTccState(gear_e gear) {
 
 	auto tps = Sensor::get(SensorType::DriverThrottleIntent);
 	auto vss = Sensor::get(SensorType::VehicleSpeed);
-	if (!tps.Valid || !vss.Valid) {
+	// Release on a missing input or on the brake. Holding the converter locked without knowing the
+	// speed, or while the driver is stopping, lugs the engine and can stall it.
+	if (!tps.Valid || !vss.Valid || getBrakePedalState()) {
+		torqueConverterDuty = 0;
+		enginePins.tcuTccOnoffSolenoid.setValue(0);
 		return;
 	}
 	// only enable TC in gear 4

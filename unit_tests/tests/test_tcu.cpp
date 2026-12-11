@@ -399,3 +399,60 @@ TEST(tcu, tccReleasesIn4thBelowUnlockSpeed) {
 	EXPECT_FALSE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
 	EXPECT_EQ(0, tc.torqueConverterDuty);
 }
+
+// ---------------------------------------------------------------------------
+// k1500 fix c: the TCC held its last state when throttle or speed went invalid, and never read
+// the brake. Failure caught: a speed sensor that drops out while locked in 4th, or a driver
+// braking to a stop, leaving the converter locked so the engine lugs and can stall. Neither
+// happens often enough to be noticed on a drive before it matters.
+// ---------------------------------------------------------------------------
+
+static void setupTccBrakeInput(bool pressed) {
+	engineConfiguration->brakePedalPin = Gpio::D9;
+	engineConfiguration->brakePedalPinMode = PI_DEFAULT;
+	setMockState(engineConfiguration->brakePedalPin, pressed);
+}
+
+TEST(tcu, tccReleasesWhenSpeedOrThrottleGoesInvalid) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatTccCurves(/*lock*/ 80, /*unlock*/ 70);
+	setupTccBrakeInput(false);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 90);
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_4);
+	ASSERT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	tc.update(GEAR_4);
+	EXPECT_FALSE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+
+	// relocks once speed is back, then the same for throttle
+	Sensor::setMockValue(SensorType::VehicleSpeed, 90);
+	tc.update(GEAR_4);
+	ASSERT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+	Sensor::resetMockValue(SensorType::DriverThrottleIntent);
+	tc.update(GEAR_4);
+	EXPECT_FALSE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+}
+
+TEST(tcu, tccReleasesOnBrakeAndStaysLockedWithout) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupFlatTccCurves(/*lock*/ 80, /*unlock*/ 70);
+	setupTccBrakeInput(false);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 90);
+
+	Generic4TransmissionController tc;
+	settleInGear(eth, tc, GEAR_4);
+	// permit: valid inputs, brake off, above lock speed
+	tc.update(GEAR_4);
+	EXPECT_TRUE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+
+	// refuse: same state, brake on
+	setMockState(engineConfiguration->brakePedalPin, true);
+	tc.update(GEAR_4);
+	EXPECT_FALSE(enginePins.tcuTccOnoffSolenoid.getLogicValue());
+	EXPECT_EQ(0, tc.torqueConverterDuty);
+}
