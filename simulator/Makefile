@@ -329,6 +329,9 @@ DDEFS += -DMETA_GENERATED_H_OVERRIDE=\"rusefi_generated_$(SHORT_BOARD_NAME).h\"
 DDEFS += -DMETA_ENGINE_GENERATED_H_OVERRIDE=\"engine_configuration_generated_structures_$(SHORT_BOARD_NAME).h\"
 DDEFS += -DSIGNATURE_H_OVERRIDE=\"signature_$(SHORT_BOARD_NAME).h\"
 DDEFS += -DEFI_EMBED_INI_MSD=TRUE
+# k1500: build the TCU into the simulator (as proteus board.mk does for its board) so the
+# TCU fixes can be run in the simulator. Simulator only: STM32 builds are untouched.
+DDEFS += -DEFI_TCU=TRUE
 DDEFS += -DHAL_USE_USB_MSD=FALSE
 DDEFS += -DEFI_USE_COMPRESSED_INI_MSD=FALSE
 
