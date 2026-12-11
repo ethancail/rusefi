@@ -293,3 +293,48 @@ TEST(tcu, shiftFallsBackToConfiguredTimeWithoutInputShaftSpeed) {
 
 	ASSERT_FLOAT_EQ(0, tc.isShiftCompleted());
 }
+
+// ---------------------------------------------------------------------------
+// k1500 fix a: gearControllerMode = Automatic has no controller behind it.
+// initGearController() leaves engine->gearController NULL for it, and the slow callback used to
+// call update() through that NULL pointer. Failure caught: one tune value crashing the whole ECU,
+// engine included. Nothing shows it until the mode is selected.
+// ---------------------------------------------------------------------------
+
+TEST(tcu, unsupportedGearControllerModeLeavesTheTcuIdle) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	ASSERT_TRUE(engineConfiguration->tcuEnabled);
+
+	// selected from boot
+	engineConfiguration->gearControllerMode = GearControllerMode::Automatic;
+	updateGearController();
+	EXPECT_EQ(nullptr, engine->gearController);
+
+	// and switched to while a supported controller is running
+	engineConfiguration->gearControllerMode = GearControllerMode::Generic;
+	updateGearController();
+	ASSERT_NE(nullptr, engine->gearController);
+	engineConfiguration->gearControllerMode = GearControllerMode::Automatic;
+	updateGearController();
+	EXPECT_EQ(nullptr, engine->gearController);
+}
+
+TEST(tcu, supportedGearControllerModeStillRuns) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	engineConfiguration->gearControllerMode = GearControllerMode::Generic;
+	engineConfiguration->cylindersCount = 8.0;
+	setMockState(engineConfiguration->tcu_rangeInput[1], true);
+	setMockState(engineConfiguration->tcu_rangeInput[2], true);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 55);
+	Sensor::setMockValue(SensorType::Rpm, 2500);
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 15);
+	Sensor::setMockValue(SensorType::Maf, 0.1f);
+	Sensor::setMockValue(SensorType::RangeInput1, 2000);
+
+	updateGearController();
+
+	ASSERT_NE(nullptr, engine->gearController);
+	EXPECT_EQ(GearControllerMode::Generic, engine->gearController->getMode());
+	// the same range and sensors as testGenericGC: the controller really ran
+	EXPECT_EQ(GEAR_2, engine->gearController->getDesiredGear());
+}
