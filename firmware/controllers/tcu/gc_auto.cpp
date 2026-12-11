@@ -12,8 +12,17 @@ void AutomaticGearController::update() {
 	auto tps = Sensor::get(SensorType::DriverThrottleIntent);
 	auto vss = Sensor::get(SensorType::VehicleSpeed);
 
-	if (getDesiredGear() == NEUTRAL) {
+	// Drive starts in 1st from anything that is not a forward gear this logic shifts between. Not only
+	// NEUTRAL: a quick R->D move can skip the N reading, and REVERSE would then be held in Drive.
+	switch (getDesiredGear()) {
+	case GEAR_1:
+	case GEAR_2:
+	case GEAR_3:
+	case GEAR_4:
+		break;
+	default:
 		setDesiredGear(GEAR_1);
+		break;
 	}
 
 	if (tps.Valid && vss.Valid) {

@@ -556,3 +556,51 @@ TEST(tcu, gm4l6x32SolenoidStaysOffOutsideA32Shift) {
 	ASSERT_FALSE(tc.isShifting);
 	EXPECT_FALSE(enginePins.tcu32Solenoid.getLogicValue());
 }
+
+// ---------------------------------------------------------------------------
+// k1500 fix f: in Drive, AutomaticGearController only turned NEUTRAL into 1st. Coming straight
+// from REVERSE (a quick R->D move that skips the N reading) it held REVERSE while the selector
+// was in D: the shadow replay of a truck log showed 16.2 s of it. Failure caught: the
+// transmission held in its reverse pattern with the lever in Drive, until the next P/N reading.
+// ---------------------------------------------------------------------------
+
+// setDesiredGear() is protected; expose it to put the controller where the range logic leaves it.
+class TestAutomaticGearController : public AutomaticGearController {
+public:
+	using AutomaticGearController::setDesiredGear;
+};
+
+TEST(tcu, automaticGearControllerLeavesReverseInDrive) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupAutomaticShiftCurves();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 0);
+
+	TestAutomaticGearController gc;
+	gc.setDesiredGear(REVERSE);
+	gc.update();
+	EXPECT_EQ(GEAR_1, gc.getDesiredGear());
+
+	// and with no valid speed or throttle, as NEUTRAL already did
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	gc.setDesiredGear(REVERSE);
+	gc.update();
+	EXPECT_EQ(GEAR_1, gc.getDesiredGear());
+}
+
+TEST(tcu, automaticGearControllerKeepsForwardGearsInDrive) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupAutomaticShiftCurves();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	// between the 4-3 (50) and 3-4 (60) points: every forward gear above 2nd holds here
+	Sensor::setMockValue(SensorType::VehicleSpeed, 55);
+
+	TestAutomaticGearController gc;
+	gc.setDesiredGear(GEAR_4);
+	gc.update();
+	EXPECT_EQ(GEAR_4, gc.getDesiredGear());
+
+	gc.setDesiredGear(GEAR_3);
+	gc.update();
+	EXPECT_EQ(GEAR_3, gc.getDesiredGear());
+}
