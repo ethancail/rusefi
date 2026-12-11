@@ -42,7 +42,9 @@
 
 #define EFI_HD_ACR TRUE
 
+#ifndef EFI_TCU
 #define EFI_TCU FALSE
+#endif
 
 #define EFI_DYNO_VIEW FALSE
 #define EFI_ONBOARD_MEMS FALSE
@@ -206,7 +208,9 @@
 #define EFI_FILE_LOGGING TRUE
 #define EFI_WARNING_LED FALSE
 #define EFI_VEHICLE_SPEED TRUE
+#ifndef EFI_TCU
 #define EFI_TCU FALSE
+#endif
 
 #define EFI_HISTOGRAMS FALSE
 

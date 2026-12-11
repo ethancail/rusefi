@@ -60,4 +60,7 @@ void writePad(const char *msg, brain_pin_e pin, int bit);
 extern bool mockPinStates[BRAIN_PIN_COUNT];
 
 void setMockState(brain_pin_e pin, bool state);
+// k1500: declared for non-production builds too (defined in io_pins.cpp under ! EFI_PROD_CODE),
+// so the simulator, where EFI_GPIO_HARDWARE is FALSE, can build the TCU's range-input read.
+bool efiReadPin(brain_pin_e pin);
 #endif
