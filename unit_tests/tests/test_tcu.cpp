@@ -604,3 +604,26 @@ TEST(tcu, automaticGearControllerKeepsForwardGearsInDrive) {
 	gc.update();
 	EXPECT_EQ(GEAR_3, gc.getDesiredGear());
 }
+
+// k1500 fix e, follow-up: with an invalid speed during a 3-2 shift, set32State() returned without
+// writing, so the 3-2 solenoid held whatever duty it last had until the shift ended. Dead code
+// before fix e, live after it. Failure caught: the 3-2 solenoid held on with no speed to justify
+// it. The permit side is gm4l6x32SolenoidRunsDuringA32Shift.
+TEST(tcu, gm4l6x32SolenoidGoesOffWhenSpeedGoesInvalidDuringA32Shift) {
+	EngineTestHelper eth(engine_type_e::TCU_4R70W);
+	setupGm4l6x32Solenoid();
+	Sensor::setMockValue(SensorType::DriverThrottleIntent, 10);
+	Sensor::setMockValue(SensorType::VehicleSpeed, 50);
+
+	Gm4l6xTransmissionController tc;
+	tc.init();
+	settleInGear(eth, tc, GEAR_3);
+	tc.update(GEAR_2);
+	ASSERT_TRUE(enginePins.tcu32Solenoid.getLogicValue());
+
+	// still in the same 3-2 shift, speed lost
+	Sensor::resetMockValue(SensorType::VehicleSpeed);
+	tc.update(GEAR_2);
+	ASSERT_TRUE(tc.isShifting);
+	EXPECT_FALSE(enginePins.tcu32Solenoid.getLogicValue());
+}
