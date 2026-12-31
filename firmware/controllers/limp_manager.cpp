@@ -48,6 +48,7 @@ static bool noFiringUntilVvtSync() {
 	bool result =
 		operationMode == FOUR_STROKE_SYMMETRICAL_CRANK_SENSOR ||
 		operationMode == FOUR_STROKE_THREE_TIMES_CRANK_SENSOR ||
+		operationMode == FOUR_STROKE_FOUR_TIMES_CRANK_SENSOR ||
 		operationMode == FOUR_STROKE_FIVE_TIMES_CRANK_SENSOR ||
 		operationMode == FOUR_STROKE_SIX_TIMES_CRANK_SENSOR ||
 		operationMode == FOUR_STROKE_TWELVE_TIMES_CRANK_SENSOR;

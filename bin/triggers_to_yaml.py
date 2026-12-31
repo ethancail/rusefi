@@ -183,6 +183,8 @@ def get_crank_divider(mode, channel, secondWheelCam):
             return 4
         case "FOUR_STROKE_THREE_TIMES_CRANK_SENSOR":
             return 6
+        case "FOUR_STROKE_FOUR_TIMES_CRANK_SENSOR":
+            return 8
         case "FOUR_STROKE_SIX_TIMES_CRANK_SENSOR":
             return 12
         case "FOUR_STROKE_TWELVE_TIMES_CRANK_SENSOR":
@@ -195,7 +197,7 @@ def get_crank_divider(mode, channel, secondWheelCam):
             return 1
 
 def is_crank_based(mode):
-    return mode in ["FOUR_STROKE_CRANK_SENSOR", "FOUR_STROKE_THREE_TIMES_CRANK_SENSOR", "FOUR_STROKE_SYMMETRICAL_CRANK_SENSOR", "FOUR_STROKE_TWELVE_TIMES_CRANK_SENSOR", "TWO_STROKE"]
+    return mode in ["FOUR_STROKE_CRANK_SENSOR", "FOUR_STROKE_THREE_TIMES_CRANK_SENSOR", "FOUR_STROKE_FOUR_TIMES_CRANK_SENSOR", "FOUR_STROKE_SYMMETRICAL_CRANK_SENSOR", "FOUR_STROKE_TWELVE_TIMES_CRANK_SENSOR", "TWO_STROKE"]
 
 def process_cam_trigger(f, secondWheelCam):
     p = []

@@ -698,6 +698,7 @@ TEST(limp, noFiringUntilCamSyncOnSymmetricalCrank) {
 	assertNoFiringUntilCamSync(trigger_type_e::TT_3_TOOTH_CRANK, "3 tooth crank");
 	assertNoFiringUntilCamSync(trigger_type_e::TT_6_TOOTH_CRANK, "6 tooth crank");
 	assertNoFiringUntilCamSync(trigger_type_e::TT_12_TOOTH_CRANK, "12 tooth crank");
+	assertNoFiringUntilCamSync(trigger_type_e::TT_4_TOOTH_CRANK, "4 tooth crank (GM Vortec 4X)");
 }
 
 struct Mockhpfp : public MockHpfpController {

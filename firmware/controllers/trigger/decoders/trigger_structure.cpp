@@ -117,6 +117,9 @@ angle_t TriggerWaveform::getCycleDuration() const {
 	case FOUR_STROKE_THREE_TIMES_CRANK_SENSOR:
 		// Pattern repeats every 120 crank degrees. 6 times per 720 degree engine cycle.
 		return FOUR_STROKE_CYCLE_DURATION / SYMMETRICAL_THREE_TIMES_CRANK_SENSOR_DIVIDER;
+	case FOUR_STROKE_FOUR_TIMES_CRANK_SENSOR:
+		// Pattern repeats every 90 crank degrees. 8 times per 720 degree engine cycle.
+		return FOUR_STROKE_CYCLE_DURATION / SYMMETRICAL_FOUR_TIMES_CRANK_SENSOR_DIVIDER;
 		case FOUR_STROKE_FIVE_TIMES_CRANK_SENSOR:
 			return FOUR_STROKE_CYCLE_DURATION / SYMMETRICAL_FIVE_TIMES_CRANK_SENSOR_DIVIDER;case FOUR_STROKE_SIX_TIMES_CRANK_SENSOR:
 		return FOUR_STROKE_CYCLE_DURATION / SYMMETRICAL_SIX_TIMES_CRANK_SENSOR_DIVIDER;
@@ -138,6 +141,7 @@ bool TriggerWaveform::needsDisambiguation() const {
 		case FOUR_STROKE_CRANK_SENSOR:
 		case FOUR_STROKE_SYMMETRICAL_CRANK_SENSOR:
 		case FOUR_STROKE_THREE_TIMES_CRANK_SENSOR:
+		case FOUR_STROKE_FOUR_TIMES_CRANK_SENSOR:
 		case FOUR_STROKE_FIVE_TIMES_CRANK_SENSOR:
 		case FOUR_STROKE_SIX_TIMES_CRANK_SENSOR:
 		case FOUR_STROKE_TWELVE_TIMES_CRANK_SENSOR:
@@ -162,6 +166,7 @@ size_t TriggerWaveform::getLength() const {
 	/**
 	 * 24 for FOUR_STROKE_TWELVE_TIMES_CRANK_SENSOR
 	 * 10 for FOUR_STROKE_FIVE_TIMES_CRANK_SENSOR
+	 * 8 for FOUR_STROKE_FOUR_TIMES_CRANK_SENSOR
 	 * 6 for FOUR_STROKE_THREE_TIMES_CRANK_SENSOR
 	 * 4 for FOUR_STROKE_SYMMETRICAL_CRANK_SENSOR
 	 * 2 for FOUR_STROKE_CRANK_SENSOR
@@ -827,6 +832,10 @@ void TriggerWaveform::initializeTriggerWaveform(operation_mode_e triggerOperatio
 
 	case trigger_type_e::TT_3_TOOTH_CRANK:
 		configure3ToothCrank(this);
+		break;
+
+	case trigger_type_e::TT_4_TOOTH_CRANK:
+		configure4ToothCrank(this);
 		break;
 
 	case trigger_type_e::TT_6_TOOTH_CRANK:
