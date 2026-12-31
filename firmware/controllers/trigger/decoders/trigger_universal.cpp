@@ -185,6 +185,16 @@ void configure3ToothCrank(TriggerWaveform* s) {
   commonSymmetrical(s, 3, 0.5f, 1.4f);
 }
 
+// GM Vortec 4X crank (4 identical teeth, 90 degrees apart) with a single tooth cam.
+// Every tooth is a sync point, the cam edge picks which of the 8 teeth per engine cycle is index 0.
+void configure4ToothCrank(TriggerWaveform* s) {
+	s->initialize(FOUR_STROKE_FOUR_TIMES_CRANK_SENSOR, SyncEdge::RiseOnly);
+	// Gap limits are an ESTIMATE, to be checked on real cranking logs. On a V8 each 90 degree gap holds
+	// exactly one compression, like each 120 degree gap on a V6, so start with the 3 tooth crank limits:
+	// 0.5 leaves room for first-fire acceleration, 1.4 still rejects a missed tooth (ratio 2).
+	commonSymmetrical(s, 4, 0.5f, 1.4f);
+}
+
 void configure6ToothCrank(TriggerWaveform* s) {
 	s->initialize(FOUR_STROKE_SIX_TIMES_CRANK_SENSOR, SyncEdge::RiseOnly);
   commonSymmetrical(s, 6, 0.7f, 1.4f);

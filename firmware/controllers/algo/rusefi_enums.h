@@ -320,6 +320,11 @@ typedef enum {
 	// Used by some V10 engines (e.g. Dodge Viper) whose crank trigger has 5-fold symmetry.
 	FOUR_STROKE_FIVE_TIMES_CRANK_SENSOR = 8,
 
+	// Same pattern repeated four times per crank revolution (every 90 crank degrees).
+	// Total 8 trigger cycles per engine cycle.
+	// Used by the GM Vortec 4X crank wheel: 4 identical teeth, a cam tooth resolves the engine phase.
+	FOUR_STROKE_FOUR_TIMES_CRANK_SENSOR = 9,
+
 } operation_mode_e;
 
 /**
